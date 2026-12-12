@@ -35,16 +35,19 @@ def qa_index():
 
 def test_exact():
     hit, score = cache.lookup(cache.embed(QUESTION))
+    assert score is not None
     assert hit and score > .99
 
 
 def test_paraphrase():
     hit, score = cache.lookup(cache.embed("How can I reset my password?"))
+    assert score is not None
     assert hit and score >= cache.threshold, f"Measured paraphrase similarity {score}"
 
 
 def test_unrelated():
     hit, score = cache.lookup(cache.embed("How tall is Mount Everest?"))
+    assert score is not None
     assert hit is None and score < .80
 
 

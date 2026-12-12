@@ -46,3 +46,6 @@ These observations come from source inspection. Record measured results after ru
  import time
  
 ```
+
+## Generation request and original output
+The student's follow-up request was: “im little tired so just give me downloadle file i can run on the terminal for each step”. It followed the Week 10 assignment specification and the Step 1 setup discussion. The long example architect prompt in the handout was instructor-provided. The original generated Step 2 files are preserved under docs/audit/baseline when installed from the original kit. The diffs above compare those files with the Step 3 implementation.

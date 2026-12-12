@@ -1,35 +1,83 @@
 # Production LLMOps Engine
-A FastAPI operations assistant with a local embedding model, Redis semantic cache, and Phoenix tracing.
+A FastAPI chat console with a Redis semantic cache and Phoenix tracing.
+[Live console](https://api-production-a4eee7f1.up.railway.app/) · [Trace evidence](docs/phoenix-bypass.png)
 
 ```mermaid
 flowchart TD
-  Client --> Proxy[Caddy HTTPS proxy]
-  Proxy --> API[FastAPI]
-  API --> Lookup[Public FAQ vector lookup]
-  Lookup -->|Hit| Response
-  Lookup -->|Miss| Tool
-  API -->|Dynamic or personal| Tool
-  Tool --> LLM[OpenAI]
-  LLM -->|Eligible answer| Redis
-  LLM --> Response
-  Lookup <--> Redis
-  API --> Export[Batch OTLP exporter]
-  Export --> Phoenix
+  Browser --> Edge[Railway HTTPS routing]
+  Edge --> API[FastAPI container]
+  API --> Guard{Public reset policy?}
+  Guard -->|Yes| Vector[MiniLM embedding]
+  Vector --> Lookup{Redis HNSW match?}
+  Lookup -->|Hit| Answer[Return answer]
+  Lookup -->|Miss| Tool[Tool dispatcher]
+  Guard -->|Bypass| Tool
+  Tool --> LLM[OpenAI generation]
+  LLM --> Save{Cache eligible?}
+  Save -->|Yes| Redis[Redis update with TTL]
+  Redis --> Answer
+  Save -->|No| Answer
+  API --> Batch[Batch OTLP exporter]
+  Batch --> Phoenix[Phoenix dashboard]
 ```
 
-## Run
-Use Python 3.11, uv, and Docker Compose v2. Run the numbered scripts in the companion kit in order. In the generated project, copy .env.example to .env if needed. Set OPENAI_API_KEY and both USD prices per million tokens for the selected MODEL. CACHE_THRESHOLD defaults to 0.95. POLICY_VERSION defaults to 1; increment it for a changed runbook. REDIS_URL defaults to redis://redis:6379/0. OTLP_ENDPOINT defaults to http://phoenix:6006/v1/traces. PHOENIX_PUBLIC_URL controls browser links. Keep secrets outside Git.
-```sh
+## Run locally
+Install Docker Compose v2 and start Docker. Copy the template with
+`cp -n .env.example .env`. Fill in the OpenAI key and input/output prices.
+The API streams spans to the separate Phoenix service. On first setup,
+sign in at localhost:6006, create a Phoenix API key, put it in .env and
+run docker compose up -d api again. Keep local and Railway keys separate.
+
+```bash
 docker compose up --build -d --wait
-curl -f http://localhost:8000/health
-docker compose exec api python -m pytest -v tests
+url="http://$(docker compose port api 8000)"
+curl -fsS "$url/health"
+open "$url"     # macOS
+docker compose exec -T api python -m pytest -p no:cacheprovider -v tests
 ```
-Open http://localhost:8000 and use http://localhost:6006 for traces. The builder installs locked dependencies with uv. The runtime copies the environment, sources, and tests and bakes in the embedding model as appuser. Redis and Phoenix persist data in separate volumes. Redis has no host port. Step 6 adds a Caddy HTTPS proxy on a cloud VM with separate app and Phoenix domains and demo credentials. Privately provide the instructor demo access. Stop the cloud VM or remove its resources when finished according to your hosting plan.
 
-## Cache and tracing
-FastEmbed runs MiniLM-L6-v2 locally. Each vector has 384 float32 components. Redis HNSW uses M=16 links and efConstruction=200 for building the graph. The nearest candidate is accepted when 1 minus cosine distance is at least CACHE_THRESHOLD. A similarity of 0.95 corresponds to a maximum distance of 0.05. Entries expire after 24 hours. The cache covers only approved public password-reset question variants. Arbitrary user text and time queries skip both reads and writes. Force refresh skips reads and replaces eligible answers. Expand the allowlist only for audited public content.
-The UI reports server-side latency, model tokens, estimated model charges, and estimated savings against the original cached miss. Network round-trip time is separate. Phoenix receives the root and nested stages through batched OTLP. Open the trace after the batch arrives.
+The build stage installs uv.lock dependencies; the runtime runs as appuser
+and warms the embedding model. API startup waits for healthy Redis and
+Phoenix container startup. Redis has no published host port. Local API and
+Phoenix ports bind to loopback. Redis and Phoenix have separate volumes.
 
-## Demo and QA
-Use “How do I reset my password?” followed by “How can I reset my password?” and then force refresh. Record actual similarity and timing. The QA suite uses Redis and the real local embedding model, mocks the paid generator and calls the running API health endpoint. Test failures and timing above target require investigation. A previously warmed cache can make the first request a hit.
-See ai_prompt_log.md for baseline review, model/policy index scoping, session identifier handling, and code diffs.
+## Settings
+| Variable | Purpose |
+|---|---|
+| OPENAI_API_KEY / MODEL | Provider secret and chat model (gpt-4o-mini in the demo). |
+| INPUT_USD_PER_MILLION / OUTPUT_USD_PER_MILLION | Per-million prompt/completion prices. The recorded demo used 0.15 and 0.60. Set current model prices in your environment. |
+| REDIS_URL | Redis connection string, private inside Compose or Railway. |
+| CACHE_THRESHOLD | Minimum similarity, default 0.95. |
+| POLICY_VERSION | Cache namespace component. Change when the public policy changes; use a fresh value before recording a cold demo. |
+| OTLP_ENDPOINT | Full Phoenix OTLP HTTP endpoint ending in /v1/traces. |
+| PHOENIX_API_KEY | Key created on the destination Phoenix instance for export and project lookup. |
+| PHOENIX_PUBLIC_URL | Browser-accessible Phoenix origin for exact trace links. |
+
+## Railway deployment
+1. From the repository root run `railway login`, then `railway init` for a new project or `railway link` for an existing one.
+2. Add a service named redis using redis/redis-stack-server:latest with a volume at /data. Keep Redis private.
+3. Add phoenix using arizephoenix/phoenix:version-23.0.0 with a volume at /var/lib/phoenix. Before initializing its database set PHOENIX_WORKING_DIR=/var/lib/phoenix/week10, PHOENIX_ENABLE_AUTH=true, a random PHOENIX_SECRET and a separate PHOENIX_DEFAULT_ADMIN_INITIAL_PASSWORD. Expose port 6006, sign in and create a cloud API key.
+4. Add an empty api service. Set the variables above in Railway. Use redis://redis.railway.internal:6379/0 and http://phoenix.railway.internal:6006/v1/traces. Set PHOENIX_PUBLIC_URL to the public Phoenix HTTPS origin and PORT to 8000.
+5. Run `railway up --service api`, generate a domain targeting port 8000, and check /health. On an existing project use the same upload command for updates. Send a cold query, a paraphrase, then a force refresh; open each request's trace.
+
+## Cache and QA
+FastEmbed runs all-MiniLM-L6-v2 with 384 float32 components. HNSW uses M=16
+for graph connectivity and efConstruction=200 for index-build search breadth.
+Redis returns cosine distance. Similarity = 1 - distance. Accept scores at
+or above 0.95. Entries expire after 24 hours. Cache eligibility uses generic
+public password-reset vocabulary and intent; names, addresses, digits, temporal
+and out-of-policy terms bypass shared storage. A qualifying question still
+has to pass the independent vector threshold for a hit. Forced refresh skips
+reads and updates eligible answers. The restricted domain is intentional.
+
+The API reports server processing time. The inline waterfall shows offsets and
+durations on a common time axis; nested times overlap. The Phoenix span records
+model, prompt/completion counts and estimated USD. Counters in Redis accumulate
+queries, hits and estimated savings compared with the original miss.
+
+Earlier production run: MISS 4120.40 ms / 167 tokens; paraphrase HIT 24.14 ms /
+0 tokens / similarity 0.9917; BYPASS 2234.63 ms / 137 tokens. The hit's lookup
+span took about 14 ms. These are individual observations. The QA suite checks
+the median warm workflow against 25 ms and uses isolated Redis data plus mocked
+generation. See ai_prompt_log.md for the model/policy cache isolation and
+session identifier fixes with before/after diffs.

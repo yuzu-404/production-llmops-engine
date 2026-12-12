@@ -1,8 +1,8 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>LLMOps console</title>
-<style>body{font:17px system-ui;background:#f5f5f0;color:#172c2a;max-width:780px;margin:8vh auto;padding:1rem}textarea,button{font:inherit;padding:.7rem}textarea{width:94%}button{background:#165648;color:white;border:0;border-radius:5px}output,section{display:block;margin:1rem 0}li{margin:.5rem 0}#status{font-weight:bold}a{color:#185a51}</style>
+<style>body{font:17px system-ui;background:#f5f5f0;color:#172c2a;max-width:780px;margin:8vh auto;padding:1rem}textarea,button{font:inherit;padding:.7rem}textarea{width:94%}button{background:#165648;color:white;border:0;border-radius:5px}output,section{display:block;margin:1rem 0}li{margin:.5rem 0}#status{font-weight:bold}a{color:#185a51}.track{height:8px;background:#d9e3df;position:relative;margin:.25rem 0 .7rem}.bar{position:absolute;height:100%;min-width:2px;background:#165648}#answer{white-space:pre-line}</style>
 <h1>LLMOps console</h1><form><label for="msg">Message</label><textarea id="msg" required maxlength="2000">How do I reset my password?</textarea><p><label><input type="checkbox" id="force"> Force cache bypass</label></p><button>Send</button></form>
 <output id="status" aria-live="polite"></output><p id="answer"></p><section id="stats"></section>
-<details><summary>Trace and span durations</summary><ol id="spans"></ol><a id="link" hidden target="_blank" rel="noopener">Open this trace in Phoenix</a></details>
+<details><summary>Trace waterfall and span durations</summary><ol id="spans"></ol><a id="link" hidden target="_blank" rel="noopener">Open this trace in Phoenix</a></details>
 <script>
 const el=id=>document.getElementById(id);
 let session=sessionStorage.session || (sessionStorage.session=crypto.randomUUID());
@@ -18,7 +18,11 @@ document.querySelector('form').onsubmit=async e=>{
  if(!r.ok)throw Error('Request failed ('+r.status+'). Check API container logs.');
  const d=await r.json();el('status').textContent=d.status+' · '+d.latency_ms+' ms server · $'+d.cost.toFixed(6)+' · '+d.tokens+' tokens'+(d.similarity==null?'':' · similarity '+d.similarity.toFixed(4));
  el('answer').textContent=d.answer;
- for(const row of d.spans){const li=document.createElement('li');li.textContent=row.span+' — '+row.ms+' ms';el('spans').append(li)}
+ for(const row of d.spans.sort((a,b)=>a.start_ms-b.start_ms)){const li=document.createElement('li');li.textContent=row.span+' — '+row.ms+' ms';const track=document.createElement('div'), bar=document.createElement('div');
+ track.className='track';bar.className='bar';
+ const duration=Math.max(1,d.latency_ms);
+ bar.style.left=(100*row.start_ms/duration)+'%';bar.style.width=(100*row.ms/duration)+'%';
+ track.append(bar);li.append(track);el('spans').append(li)}
  const a=el('link');a.href='/trace/'+d.trace_id;a.hidden=false;await metrics();
  }catch(err){el('status').textContent=err.message}finally{button.disabled=false}
 };metrics();

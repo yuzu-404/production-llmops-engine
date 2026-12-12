@@ -15,7 +15,7 @@ STATS = "ops:stats"
 MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 # Isolate answers when the chat model or policy version changes.
 namespace = hashlib.sha256((os.getenv("MODEL", "gpt-4o-mini") + ":" +
-                            os.getenv("POLICY_VERSION", "1")).encode()).hexdigest()[:16]
+                            os.getenv("POLICY_VERSION", "2")).encode()).hexdigest()[:16]
 INDEX = f"faq_idx_{namespace}"
 PREFIX = f"faq:{namespace}:"
 db = Redis.from_url(os.getenv("REDIS_URL", "redis://redis:6379/0"))

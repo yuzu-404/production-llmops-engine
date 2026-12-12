@@ -1,0 +1,25 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>LLMOps console</title>
+<style>body{font:17px system-ui;background:#f5f5f0;color:#172c2a;max-width:780px;margin:8vh auto;padding:1rem}textarea,button{font:inherit;padding:.7rem}textarea{width:94%}button{background:#165648;color:white;border:0;border-radius:5px}output,section{display:block;margin:1rem 0}li{margin:.5rem 0}#status{font-weight:bold}a{color:#185a51}</style>
+<h1>LLMOps console</h1><form><label for="msg">Message</label><textarea id="msg" required maxlength="2000">How do I reset my password?</textarea><p><label><input type="checkbox" id="force"> Force cache bypass</label></p><button>Send</button></form>
+<output id="status" aria-live="polite"></output><p id="answer"></p><section id="stats"></section>
+<details><summary>Trace and span durations</summary><ol id="spans"></ol><a id="link" hidden target="_blank" rel="noopener">Open this trace in Phoenix</a></details>
+<script>
+const el=id=>document.getElementById(id);
+let session=sessionStorage.session || (sessionStorage.session=crypto.randomUUID());
+async function metrics(){
+ const m=await (await fetch('/metrics')).json(), n=m.queries||0;
+ el('stats').textContent=n+' queries · '+(n?100*m.hits/n:0).toFixed(1)+'% hits · '+(m.saved_seconds||0).toFixed(2)+' s saved · $'+(m.saved_usd||0).toFixed(6)+' saved';
+}
+document.querySelector('form').onsubmit=async e=>{
+ e.preventDefault();const button=e.target.querySelector('button');button.disabled=true;
+ el('status').textContent='Running…';el('answer').textContent='';el('spans').replaceChildren();el('link').hidden=true;
+ try{
+ const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({message:el('msg').value,session_id:session,force_refresh:el('force').checked})});
+ if(!r.ok)throw Error('Request failed ('+r.status+'). Check API container logs.');
+ const d=await r.json();el('status').textContent=d.status+' · '+d.latency_ms+' ms server · $'+d.cost.toFixed(6)+' · '+d.tokens+' tokens'+(d.similarity==null?'':' · similarity '+d.similarity.toFixed(4));
+ el('answer').textContent=d.answer;
+ for(const row of d.spans){const li=document.createElement('li');li.textContent=row.span+' — '+row.ms+' ms';el('spans').append(li)}
+ const a=el('link');a.href='/trace/'+d.trace_id;a.hidden=false;await metrics();
+ }catch(err){el('status').textContent=err.message}finally{button.disabled=false}
+};metrics();
+</script></html>

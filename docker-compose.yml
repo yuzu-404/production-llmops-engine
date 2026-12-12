@@ -1,0 +1,30 @@
+services:
+  api:
+    build: .
+    env_file: .env
+    ports: ["127.0.0.1::8000"]
+    depends_on:
+      redis: {condition: service_healthy}
+      phoenix: {condition: service_started}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health',timeout=4)"]
+      interval: 10s
+      timeout: 6s
+      retries: 15
+  redis:
+    image: redis/redis-stack-server:latest
+    volumes: ["vectors:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "PING"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  phoenix:
+    image: arizephoenix/phoenix:latest
+    environment:
+      PHOENIX_WORKING_DIR: /var/lib/phoenix
+    ports: ["127.0.0.1:6006:6006"]
+    volumes: ["traces:/var/lib/phoenix"]
+volumes:
+  vectors:
+  traces:

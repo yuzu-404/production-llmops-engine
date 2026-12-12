@@ -77,8 +77,13 @@ def test_spans(mock_api):
     root = spans["agent.run"]
     for name in ("Semantic Cache Lookup", "LLM Generation", "Tool Execution"):
         s = spans[name]
+        assert s.parent is not None and root.context is not None
+        assert s.end_time is not None and s.start_time is not None
         assert s.parent.span_id == root.context.span_id and s.end_time > s.start_time
-    assert spans["Embedding Generation"].parent.span_id == spans["Semantic Cache Lookup"].context.span_id
+    embedding_parent = spans["Embedding Generation"].parent
+    lookup_context = spans["Semantic Cache Lookup"].context
+    assert embedding_parent is not None and lookup_context is not None
+    assert embedding_parent.span_id == lookup_context.span_id
     assert spans["LLM Generation"].attributes["llm.token_count.prompt"] == 8
     assert spans["LLM Generation"].attributes["llm.token_count.completion"] == 4
 

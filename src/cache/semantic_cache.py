@@ -7,6 +7,7 @@ from fastembed import TextEmbedding
 from redis import Redis
 from redis.commands.search.field import VectorField
 from redis.commands.search.index_definition import IndexDefinition, IndexType
+from redis.commands.search.result import Result
 from redis.commands.search.query import Query
 from redis.exceptions import ResponseError
 
@@ -27,7 +28,7 @@ def encoder():
 
 
 def embed(message):
-    return np.asarray(next(encoder().embed([message])), dtype=np.float32).tobytes()
+    return np.asarray(next(iter(encoder().embed([message]))), dtype=np.float32).tobytes()
 
 
 def initialize():
@@ -45,7 +46,10 @@ def initialize():
 def lookup(vector):
     query = Query("*=>[KNN 1 @v $vec AS distance]").sort_by("distance").return_fields(
         "distance", "answer", "tokens", "cost", "elapsed").dialect(2)
-    docs = db.ft(INDEX).search(query, query_params={"vec": vector}).docs
+    result = db.ft(INDEX).search(query, query_params={"vec": vector})
+    if not isinstance(result, Result):
+        raise TypeError("Expected Redis search results")
+    docs = result.docs
     if not docs:
         return None, None
     doc = docs[0]

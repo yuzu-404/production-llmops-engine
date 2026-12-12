@@ -51,6 +51,8 @@ def run(message, session_id, force_refresh):
                                            {"role": "user", "content": message}], max_tokens=180)
                 answer = reply.choices[0].message.content or ""
                 usage = reply.usage
+                if usage is None:
+                    raise RuntimeError("OpenAI response omitted token usage")
                 tokens = usage.total_tokens
                 cost = (rates[0]*usage.prompt_tokens + rates[1]*usage.completion_tokens)/1e6
                 for key, value in {"llm.model_name": model, "llm.token_count.prompt": usage.prompt_tokens,

@@ -37,7 +37,10 @@ def health():
 
 @app.get("/metrics")
 def metrics():
-    return {k.decode(): float(v) for k, v in db.hgetall("ops:stats").items()}
+    stats = db.hgetall("ops:stats")
+    if not isinstance(stats, dict):
+        raise TypeError("Expected a Redis hash")
+    return {k.decode(): float(v) for k, v in stats.items()}
 
 
 @app.get("/")
